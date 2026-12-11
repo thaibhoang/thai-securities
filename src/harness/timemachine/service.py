@@ -11,7 +11,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Connection, Engine, text
@@ -105,25 +105,57 @@ class TcbsData:
         """
         pol = policy_for(tool)
         key = cache_key(tool, params)
+        candles = pol.kind is Kind.CANDLES
+        # Nến: khoá và data_requests theo mã, giống get_candles.
+        req_key = f"{CANDLE_TOOL}|{params.get('ticker')}" if candles else key
         now = self.clock()
         dd = current_data_day(self.s, now)
         t0 = time.monotonic()
         with self.engine.begin() as c:
-            self._lock(c, key)
+            self._lock(c, req_key)
             if error is not None:
                 self.stats.errors += 1
                 return self._insert_call(c, tool, params, key, dd, "error", None, error, t0, duration_ms)
             self.stats.calls += 1
             call_id = self._insert_call(c, tool, params, key, dd, "ok", payload, None, t0, duration_ms)
-            if pol.kind is Kind.CANDLES:
+            if candles:
                 self._record_candles(c, params, payload, call_id, dd, now)
             else:
                 self._normalize(c, tool, pol, params, payload, call_id, now)
-            self._request(c, tool, key, hit=False, call_id=call_id)
+            self._request(c, tool, req_key, hit=False, call_id=call_id)
             return call_id
 
     def _record_candles(self, c, params, payload, call_id, dd: DataDay, now: datetime) -> None:
-        """Nến đến từ ngoài: chuẩn hoá ở F-004. Hiện chỉ lưu lời gọi gốc."""
+        """Nến đến từ ngoài: suy ra bước init/forward/backward từ `to`, `countBack` và candle_sync hiện tại.
+
+        Không được gọi TCBS ở đây: phát hiện điều chỉnh giá thì đánh dấu needs_reload để lượt sau tải lại 250 phiên.
+        """
+        ticker = params["ticker"]
+        instrument = params.get("type", "stock")
+        to = datetime.fromtimestamp(int(params["to"]), UTC).date()
+        n = int(params["countBack"])
+        bars = N.candles(payload)
+        sync = c.execute(text("SELECT * FROM candle_sync WHERE ticker=:t"), {"t": ticker}).first()
+        reload = False
+        # Đủ cửa sổ tải lại, hoặc đã chạm phiên đầu tiên. Phản hồi rỗng không bao giờ được coi là tải lại.
+        full = bool(bars) and (n >= MAX_BARS_PER_CALL or len(bars) < n)
+        if sync is None or (sync.needs_reload and to >= sync.synced_to and full):
+            mode = "init"
+        elif to >= sync.synced_to:
+            # Không chồng lên đoạn đã có -> không chắc liên tục, coi như bắt đầu đoạn mới.
+            mode = "forward" if not bars or bars[0].trade_date <= sync.synced_to else "init"
+            # Đang chờ tải lại mà lời gọi ngắn: vẫn giữ cờ (forward không bao giờ xoá cờ).
+            reload = sync.needs_reload or (mode == "forward" and self._adjusted(c, ticker, bars, sync.synced_to))
+            if reload:
+                log.info("Phát hiện điều chỉnh giá %s khi ingest, đánh dấu tải lại", ticker)
+        elif to < sync.synced_from:
+            # TCBS trả n phiên mới nhất <= to, nên đoạn mới liền với đoạn cũ khi giữa `to` và synced_from không còn
+            # ngày làm việc nào. Không liền thì chỉ cập nhật giá, không nới synced_from qua khoảng trống.
+            adjacent = business_days_between(to, sync.synced_from - timedelta(days=1)) == 0
+            mode = "backward" if adjacent else "patch"
+        else:
+            mode = "patch"  # nằm trong đoạn đã có: chỉ cập nhật giá
+        self._apply_candles(c, ticker, instrument, mode, to, n, bars, call_id, dd, now, reload)
 
     def get_candles(
         self, ticker: str, instrument: str = "stock", to_date: date | None = None, count: int = 250
@@ -323,7 +355,7 @@ class TcbsData:
 
     def _candle_action(self, c, ticker, to_date, count, dd: DataDay, now) -> tuple[str, date, int] | None:
         sync = c.execute(text("SELECT * FROM candle_sync WHERE ticker=:t"), {"t": ticker}).first()
-        if sync is None:
+        if sync is None or sync.needs_reload:
             return ("init", to_date, MAX_BARS_PER_CALL)
 
         stale_today = (
@@ -358,7 +390,13 @@ class TcbsData:
             bars = N.candles(payload)
             mode = "init"
 
+        self._apply_candles(c, ticker, instrument, mode, to, n, bars, call_id, dd, now)
+        return call_id
+
+    def _apply_candles(self, c, ticker, instrument, mode, to: date, n: int, bars: list[N.Bar], call_id: int,
+                       dd: DataDay, now: datetime, needs_reload: bool = False) -> None:
         self._upsert_bars(c, ticker, instrument, bars, dd, call_id)
+        sync = c.execute(text("SELECT 1 FROM candle_sync WHERE ticker=:t"), {"t": ticker}).first()
         newest = bars[-1].trade_date if bars else to
         oldest = bars[0].trade_date if bars else to
         to_prov = dd.provisional and newest == dd.day
@@ -368,27 +406,28 @@ class TcbsData:
             c.execute(
                 text(
                     "INSERT INTO candle_sync (ticker, instrument, synced_from, synced_to, to_provisional, "
-                    "history_complete, synced_at) VALUES (:t, :i, :f, :to, :p, :h, :now) "
+                    "history_complete, synced_at, needs_reload) VALUES (:t, :i, :f, :to, :p, :h, :now, :r) "
                     "ON CONFLICT (ticker) DO UPDATE SET synced_from=EXCLUDED.synced_from, "
                     "synced_to=EXCLUDED.synced_to, to_provisional=EXCLUDED.to_provisional, "
-                    "history_complete=EXCLUDED.history_complete, synced_at=EXCLUDED.synced_at"
+                    "history_complete=EXCLUDED.history_complete, synced_at=EXCLUDED.synced_at, "
+                    "needs_reload=EXCLUDED.needs_reload"
                 ),
                 # Không có bar nào ở cuối (vd ngày nghỉ) vẫn coi là đã đồng bộ tới `to`.
                 {"t": ticker, "i": instrument, "f": oldest, "to": max(to, newest), "p": to_prov, "h": hit_start,
-                 "now": now},
+                 "now": now, "r": needs_reload},
             )
         elif mode == "forward":
             c.execute(
-                text("UPDATE candle_sync SET synced_to=:to, to_provisional=:p, synced_at=:now WHERE ticker=:t"),
-                {"t": ticker, "to": max(to, newest), "p": to_prov, "now": now},
+                text("UPDATE candle_sync SET synced_to=:to, to_provisional=:p, synced_at=:now, "
+                     "needs_reload = needs_reload OR :r WHERE ticker=:t"),
+                {"t": ticker, "to": max(to, newest), "p": to_prov, "now": now, "r": needs_reload},
             )
-        else:  # backward
+        elif mode == "backward":
             c.execute(
                 text("UPDATE candle_sync SET synced_from=LEAST(synced_from, :f), history_complete=:h, "
                      "synced_at=:now WHERE ticker=:t"),
                 {"t": ticker, "f": oldest, "h": hit_start or not bars, "now": now},
             )
-        return call_id
 
     @staticmethod
     def _adjusted(c, ticker: str, bars: list[N.Bar], synced_to: date) -> bool:

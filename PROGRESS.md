@@ -23,3 +23,16 @@
 - Bằng chứng: `uv run pytest -q` → 35 passed; smoke `HARNESS_RUN_ID=smoke-f003 uv run harness ingest < tests/fixtures/hook_payload_getTickerOverview.json` → exit 0, 1 dòng tcbs_calls ok trong DB chính; không có HARNESS_RUN_ID → exit 0, không ghi.
 - Sau review (PASS, minor): duration_ms lấy đúng từ hook (tham số `ms` của `_insert_call`, hết flaky); CLI cấu hình hỏng thì cất stdin vào spool mặc định và thoát 0; thêm test CLI end-to-end, test cấu hình hỏng, test ratio ngân hàng. `uv run pytest -q` → 38 passed.
 - Để sau: payload làm normalizer ném lỗi sẽ nằm mãi trong spool (replay lặp lại); replay không nguyên tử với DB (đã ghi chú trong docstring).
+
+## 2026-12-11 F-004 ingest nến
+- `TcbsData._record_candles` suy ra bước từ `to`/`countBack` và candle_sync: chưa có hoặc đang cần tải lại (to >= synced_to) → init; to >= synced_to và có chồng lên đoạn cũ → forward; không chồng → init (đoạn mới, không giả định liên tục); to < synced_from → backward; nằm trong đoạn → chỉ cập nhật giá (patch).
+- Tách `_apply_candles` khỏi `_candle_fetch` để đường gọi trực tiếp và đường ingest dùng chung phần cập nhật prices_daily/candle_sync/price_revisions.
+- Migration 0002: `candle_sync.needs_reload`. Ingest forward phát hiện điều chỉnh giá → ghi price_revisions + đặt cờ, không gọi lại; `_candle_action` thấy cờ → init 250 (plan F-005 sẽ dùng); init xoá cờ.
+- Nến: khoá advisory và data_requests theo `getLongTermCandleChart|<mã>` giống get_candles (sửa nhận xét review F-003).
+- Bằng chứng: `uv run pytest -q` → 47 passed; smoke ingest fixture nến thật FPT (3 phiên) vào DB chính → candle_sync + 3 dòng prices_daily.
+- Sau review (PASS, minor): mã đang `needs_reload` chỉ được coi là tải lại khi countBack >= 250 hoặc đã chạm phiên đầu; lời gọi ngắn giữ nguyên cờ. Thêm test cho trường hợp này và nhánh patch. `uv run pytest -q` → 49 passed.
+- Để sau: backward chưa kiểm tra khoảng trống giữa bar mới nhất trả về và synced_from (plan luôn sinh lời gọi backward liền kề nên rủi ro thấp).
+- Evaluator NEEDS_WORK [blocking]: backward không liền đoạn vẫn nới synced_from → get_candles trả dữ liệu thủng. Sửa: chỉ coi là backward khi không còn ngày làm việc nào giữa `to` và synced_from (TCBS trả n phiên mới nhất <= to); ngược lại chỉ cập nhật giá. Red-green: bỏ sửa → test_backward_with_gap_does_not_extend_range FAIL; khôi phục → 51 passed. Thêm test với fixture nến hook thật.
+- Sau review vòng 2 (PASS): lời gọi ngắn không chồng khi đang needs_reload vẫn giữ cờ (test_short_gap_call_keeps_reload_flag). 52 passed.
+- Evaluator vòng 2 NEEDS_WORK [blocking]: phản hồi nến rỗng khi đang needs_reload bị coi là tải lại (xoá cờ, history_complete=True). Sửa: `full` yêu cầu có bar. Red-green: bỏ sửa → test_empty_response_keeps_reload_flag_and_range FAIL; khôi phục → 53 passed.
+- Để sau: tham số nến hỏng (thiếu to/countBack) làm record ném lỗi → lời gọi bị rollback và nằm mãi trong spool; patch phát hiện giá đổi nhưng không đặt needs_reload.
