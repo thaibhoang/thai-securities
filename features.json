@@ -1,0 +1,67 @@
+[
+  {
+    "id": "F-001",
+    "title": "Spike: hook nhận nguyên tool_response TCBS và HARNESS_RUN_ID khi chạy claude -p --model haiku",
+    "spec": "docs/specs/claude-bridge-ingest.md",
+    "acceptance": ["AC1"],
+    "verify": [
+      "manual: chạy claude -p --model haiku gọi getTickerOverview FPT với hook ghi payload ra file tạm, HARNESS_RUN_ID=spike",
+      "manual: payload chứa tool_name, tool_input, tool_response khớp JSON TCBS, đọc được HARNESS_RUN_ID",
+      "test -f tests/fixtures/hook_payload_getTickerOverview.json"
+    ],
+    "depends_on": [],
+    "passes": false
+  },
+  {
+    "id": "F-002",
+    "title": "Bỏ phần OAuth gọi TCBS trực tiếp (auth.py, lệnh auth, test và cấu hình OAuth)",
+    "spec": "docs/specs/claude-bridge-ingest.md",
+    "acceptance": ["AC2"],
+    "verify": [
+      "uv run pytest",
+      "! test -e src/harness/timemachine/auth.py",
+      "! grep -rn 'oauth\\|auth login' src README.md .env.example"
+    ],
+    "depends_on": [],
+    "passes": false
+  },
+  {
+    "id": "F-003",
+    "title": "harness ingest cho tool không phải nến: ghi tcbs_calls, data_requests, chuẩn hoá, snapshot_items, lỗi, spool",
+    "spec": "docs/specs/claude-bridge-ingest.md",
+    "acceptance": ["AC3", "AC4", "AC5", "AC6", "AC7"],
+    "verify": ["uv run pytest tests/test_ingest.py"],
+    "depends_on": ["F-001", "F-002"],
+    "passes": false
+  },
+  {
+    "id": "F-004",
+    "title": "Ingest nến: cập nhật candle_sync, price_revisions, đánh dấu tải lại khi giá bị điều chỉnh",
+    "spec": "docs/specs/claude-bridge-ingest.md",
+    "acceptance": ["AC8"],
+    "verify": ["uv run pytest tests/test_ingest_candles.py"],
+    "depends_on": ["F-003"],
+    "passes": false
+  },
+  {
+    "id": "F-005",
+    "title": "harness plan: danh sách lời gọi còn thiếu cho watchlist.txt + chỉ số, không gọi mạng",
+    "spec": "docs/specs/claude-bridge-ingest.md",
+    "acceptance": ["AC9", "AC10"],
+    "verify": ["uv run pytest tests/test_plan.py", "uv run harness plan"],
+    "depends_on": ["F-004"],
+    "passes": false
+  },
+  {
+    "id": "F-006",
+    "title": "Hook PostToolUse trong .claude/settings.json + scripts/daily_ingest.sh + README",
+    "spec": "docs/specs/claude-bridge-ingest.md",
+    "acceptance": ["AC11"],
+    "verify": [
+      "bash -n scripts/daily_ingest.sh",
+      "manual: scripts/daily_ingest.sh với watchlist 2 mã, sau đó uv run harness stats và uv run harness plan rỗng"
+    ],
+    "depends_on": ["F-005"],
+    "passes": false
+  }
+]
