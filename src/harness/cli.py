@@ -68,6 +68,39 @@ def fetch(tool: str, param: list[str] = typer.Option([], "--param", "-p", help="
 
 
 @app.command()
+def ingest(replay: bool = typer.Option(False, "--replay", help="Ghi lại các payload đã cất trong spool")) -> None:
+    """Hook PostToolUse: đọc payload của connector TCBS từ stdin và ghi vào Postgres. Luôn thoát 0.
+
+    Chỉ ghi khi có biến HARNESS_RUN_ID (lượt cron); HARNESS_SNAPSHOT_ID gắn lời gọi vào snapshot.
+    """
+    import os
+    import sys
+
+    from harness.timemachine.ingest import handle_hook, replay_spool, spool_raw
+
+    if replay:
+        s = get_settings()
+        done, left = replay_spool(s.ingest_spool_file, get_engine(), s)
+        typer.echo(f"Đã ghi lại {done} payload, còn {left} trong {s.ingest_spool_file}")
+        return
+    raw = sys.stdin.read()
+    if not os.environ.get("HARNESS_RUN_ID"):
+        return
+    try:
+        s = get_settings()
+        engine = get_engine()
+    except Exception as e:  # cấu hình hỏng: vẫn không được làm hỏng lượt chạy của Claude, cất payload lại
+        from harness import config
+
+        typer.echo(f"ingest: {e}", err=True)
+        spool_raw(config.DEFAULT_INGEST_SPOOL, raw, os.environ, str(e))
+        return
+    status = handle_hook(raw, os.environ, engine, s, s.ingest_spool_file)
+    if status in ("spooled", "error"):
+        typer.echo(f"ingest: {status}", err=True)
+
+
+@app.command()
 def candles(ticker: str, count: int = 30, index: bool = False) -> None:
     """Nến ngày (tự gọi bù phần còn thiếu)."""
     tm = _tm()

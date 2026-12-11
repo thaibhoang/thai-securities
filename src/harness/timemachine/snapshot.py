@@ -30,8 +30,10 @@ class SnapshotResult:
     failed: dict[str, str] = field(default_factory=dict)
 
 
-def create_snapshot(engine: Engine, as_of: date, run_id: str | None = None, note: str | None = None) -> str:
-    sid = f"snap-{as_of:%Y%m%d}"
+def create_snapshot(
+    engine: Engine, as_of: date, run_id: str | None = None, note: str | None = None, sid: str | None = None
+) -> str:
+    sid = sid or f"snap-{as_of:%Y%m%d}"
     with engine.begin() as c:
         c.execute(
             text("INSERT INTO snapshots (id, as_of, run_id, note) VALUES (:id, :d, :r, :n) "

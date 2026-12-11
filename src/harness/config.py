@@ -2,11 +2,13 @@
 
 from datetime import time
 from functools import lru_cache
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+DEFAULT_INGEST_SPOOL = Path.home() / ".local" / "state" / "vn-invest-harness" / "ingest_spool.jsonl"
 
 
 class Settings(BaseSettings):
@@ -29,6 +31,9 @@ class Settings(BaseSettings):
     data_final_cutoff: time = time(17, 0)
     # Dữ liệu tạm (trong phiên / trước cutoff) được dùng lại trong bao nhiêu phút.
     provisional_ttl_min: int = 30
+
+    # Payload hook chưa ghi được vào DB (Postgres tắt...) được cất ở đây; ghi lại bằng `harness ingest --replay`.
+    ingest_spool_file: Path = DEFAULT_INGEST_SPOOL
 
     # Giả định độ trễ công bố BCTC khi chạy lại quá khứ (ngày sau khi hết quý).
     report_lag_days: int = 45

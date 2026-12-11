@@ -94,6 +94,37 @@ class TcbsData:
             self._request(c, tool, key, hit=False, call_id=call_id)
             return payload
 
+    def record(
+        self, tool: str, params: dict[str, Any], payload: Any = None, error: str | None = None,
+        duration_ms: int = 0,
+    ) -> int:
+        """Ghi một lời gọi TCBS đã xảy ra ở nơi khác (connector Claude, qua hook) như thể chính harness gọi.
+
+        Luôn ghi vào tcbs_calls (mọi lời gọi thật đều được lưu, kể cả khi cache còn hiệu lực).
+        error != None: chỉ ghi dòng lỗi, không chuẩn hoá. Trả về id trong tcbs_calls.
+        """
+        pol = policy_for(tool)
+        key = cache_key(tool, params)
+        now = self.clock()
+        dd = current_data_day(self.s, now)
+        t0 = time.monotonic()
+        with self.engine.begin() as c:
+            self._lock(c, key)
+            if error is not None:
+                self.stats.errors += 1
+                return self._insert_call(c, tool, params, key, dd, "error", None, error, t0, duration_ms)
+            self.stats.calls += 1
+            call_id = self._insert_call(c, tool, params, key, dd, "ok", payload, None, t0, duration_ms)
+            if pol.kind is Kind.CANDLES:
+                self._record_candles(c, params, payload, call_id, dd, now)
+            else:
+                self._normalize(c, tool, pol, params, payload, call_id, now)
+            self._request(c, tool, key, hit=False, call_id=call_id)
+            return call_id
+
+    def _record_candles(self, c, params, payload, call_id, dd: DataDay, now: datetime) -> None:
+        """Nến đến từ ngoài: chuẩn hoá ở F-004. Hiện chỉ lưu lời gọi gốc."""
+
     def get_candles(
         self, ticker: str, instrument: str = "stock", to_date: date | None = None, count: int = 250
     ) -> list[N.Bar]:
@@ -185,7 +216,7 @@ class TcbsData:
         self.stats.calls += 1
         return payload, self._insert_call(c, tool, params, key, dd, "ok", payload, None, t0)
 
-    def _insert_call(self, c, tool, params, key, dd, status, payload, error, t0) -> int:
+    def _insert_call(self, c, tool, params, key, dd, status, payload, error, t0, ms: int | None = None) -> int:
         body = N.canonical_json(payload) if payload is not None else None
         return c.execute(
             text(
@@ -197,7 +228,7 @@ class TcbsData:
             {
                 "tool": tool, "params": N.canonical_json(params), "key": key, "dd": dd.day,
                 "prov": dd.provisional, "status": status, "error": error,
-                "ms": int((time.monotonic() - t0) * 1000), "resp": body,
+                "ms": ms if ms is not None else int((time.monotonic() - t0) * 1000), "resp": body,
                 "sha": N.sha256(payload) if payload is not None else None,
                 "bytes": len(body.encode()) if body else None, "run": self.run_id, "at": self.clock(),
             },
