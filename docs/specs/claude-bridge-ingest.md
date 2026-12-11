@@ -1,6 +1,6 @@
 # Lấy dữ liệu TCBS qua connector Claude (`claude -p` + hook ghi Postgres)
 
-Status: draft
+Status: approved
 Owner: Thái
 Related: TCBS chặn đăng ký client OAuth của app (403 Cloudflare ở `https://mcp.tcbs.com.vn/tcinvest/register`, 2026-12-11)
 
@@ -17,7 +17,9 @@ Claude chỉ gọi tool, không bao giờ tự chép hay tự ghi dữ liệu.
     cùng bộ dữ liệu với `collect_ticker` (`src/harness/timemachine/snapshot.py:46`), theo `policies.py`.
   - `harness ingest`: đọc JSON của hook từ stdin, ghi `tcbs_calls`, `data_requests`, các bảng chuẩn hoá, `snapshot_items`.
   - Nến: ingest cập nhật `candle_sync`; phát hiện điều chỉnh giá thì đánh dấu để lượt plan sau tải lại 250 phiên.
-  - Hook trong `.claude/settings.json` của repo; script cron `scripts/daily_ingest.sh`; README.
+  - Hook trong `scripts/claude-ingest-settings.json`, chỉ nạp qua `claude -p --settings` của lượt cron (đổi so với bản
+    đầu ghi `.claude/settings.json`: file đó là đường dẫn được bảo vệ, và hook chỉ cần cho lượt cron);
+    script cron `scripts/daily_ingest.sh`; README.
   - Bỏ phần OAuth (auth.py, lệnh `harness auth`, test OAuth, cấu hình OAuth).
 - Out (không làm):
   - Ghi các lần gọi TCBS khi anh chat bình thường (chỉ ghi lượt cron, nhận biết qua `HARNESS_RUN_ID`).

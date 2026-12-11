@@ -82,19 +82,58 @@ def _tm_offline():
 def plan(
     watchlist: Path = typer.Option(None, help="File danh sách mã (mặc định WATCHLIST_FILE / watchlist.txt)"),
     prompt: bool = typer.Option(False, "--prompt", help="In prompt cho claude -p thay vì JSON"),
+    save: Path = typer.Option(None, help="Ghi thêm danh sách lời gọi (JSON) vào file này"),
     count: int = typer.Option(250, help="Số phiên nến cần có cho mỗi mã"),
 ) -> None:
     """In các lời gọi TCBS còn thiếu (JSON) cho watchlist + VNINDEX/VN30. Không gọi mạng, không ghi DB."""
     from harness.timemachine.plan import build_plan, read_watchlist, render_prompt
 
     tm = _tm_offline()
-    tickers = read_watchlist(watchlist or tm.s.watchlist_file)
+    wl = watchlist or tm.s.watchlist_file
+    if not Path(wl).is_file():
+        typer.echo(f"Không thấy file watchlist: {wl}", err=True)
+        raise typer.Exit(2)
+    tickers = read_watchlist(wl)
     calls = build_plan(tm, tickers, count)
+    if save:
+        Path(save).write_text(json.dumps(calls, ensure_ascii=False), encoding="utf-8")
     if prompt:
         typer.echo(render_prompt(calls, tm.s.tcbs_tool_prefix))
     else:
         typer.echo(json.dumps(calls, ensure_ascii=False))
     typer.echo(f"plan: {len(calls)} lời gọi cho {len(tickers)} mã", err=True)
+
+
+@app.command("snapshot-id")
+def snapshot_id() -> None:
+    """In id snapshot của phiên dữ liệu hiện tại (snap-YYYYMMDD), dùng cho lượt cron."""
+    from harness.timemachine.clock import current_data_day
+
+    typer.echo(f"snap-{current_data_day(get_settings()).day:%Y%m%d}")
+
+
+@app.command("run-report")
+def run_report_cmd(
+    run_id: str = typer.Option(..., help="HARNESS_RUN_ID của lượt chạy"),
+    plans: Path = typer.Option(..., help="Thư mục chứa plan-*.json của lượt chạy"),
+    watchlist: Path = typer.Option(None, help="File danh sách mã (mặc định WATCHLIST_FILE)"),
+) -> None:
+    """Báo cáo lượt cron: số lời gọi đã ghi, còn thiếu, lệch kế hoạch. Thoát 1 nếu vẫn còn lời gọi thiếu."""
+    from harness.timemachine.plan import build_plan, read_watchlist
+    from harness.timemachine.report import run_report
+
+    planned = [c for f in sorted(Path(plans).glob("plan-*.json")) for c in json.loads(f.read_text())]
+    tm = _tm_offline()
+    remaining = build_plan(tm, read_watchlist(watchlist or tm.s.watchlist_file))
+    rep = run_report(tm.engine, run_id, planned, remaining)
+    typer.echo(f"[{run_id}] đã ghi {rep.ok} lời gọi ok, {rep.errors} lỗi; còn thiếu {len(rep.remaining)}; "
+               f"lệch kế hoạch {len(rep.off_plan)}")
+    for c in rep.off_plan:
+        typer.echo(f"  lệch kế hoạch: {c['tool']} {json.dumps(c['params'], ensure_ascii=False)}")
+    for c in rep.remaining:
+        typer.echo(f"  còn thiếu: {c['tool']} {json.dumps(c['params'], ensure_ascii=False)}")
+    if rep.remaining:
+        raise typer.Exit(1)
 
 
 @app.command()

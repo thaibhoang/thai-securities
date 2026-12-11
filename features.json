@@ -54,11 +54,12 @@
   },
   {
     "id": "F-006",
-    "title": "Hook PostToolUse trong .claude/settings.json + scripts/daily_ingest.sh + README",
+    "title": "Hook PostToolUse (scripts/claude-ingest-settings.json) + scripts/daily_ingest.sh + README",
     "spec": "docs/specs/claude-bridge-ingest.md",
     "acceptance": ["AC11"],
     "verify": [
       "bash -n scripts/daily_ingest.sh",
+      "uv run pytest tests/test_daily_ingest.py",
       "manual: scripts/daily_ingest.sh với watchlist 2 mã, sau đó uv run harness stats và uv run harness plan rỗng"
     ],
     "depends_on": ["F-005"],

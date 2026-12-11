@@ -9,10 +9,9 @@ import re
 from pathlib import Path
 from typing import Any
 
+from harness.timemachine.ingest import HOOK_TOOL_PREFIX
 from harness.timemachine.service import CANDLE_TOOL, TcbsData
 from harness.timemachine.snapshot import CANDLE_COUNT, INDICES, ticker_requests
-
-HOOK_TOOL_PREFIX = "mcp__claude_ai_Tcbs__"
 
 
 def read_watchlist(path: Path) -> list[str]:

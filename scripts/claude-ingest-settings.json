@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "mcp__claude_ai_Tcbs__.*",
+        "hooks": [{ "type": "command", "command": "uv run --quiet harness ingest", "timeout": 120 }]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "mcp__claude_ai_Tcbs__.*",
+        "hooks": [{ "type": "command", "command": "uv run --quiet harness ingest", "timeout": 120 }]
+      }
+    ]
+  }
+}

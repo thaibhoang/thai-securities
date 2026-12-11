@@ -42,3 +42,10 @@
 - Tách `snapshot.ticker_requests()` để snapshot và plan dùng chung một bộ dữ liệu.
 - Nến cần nhiều bước (count > 250) thì mỗi vòng plan chỉ trả một bước; script lặp vòng (AC10). Mã có needs_reload → init 250 (kiểm tra AC8 phần plan).
 - Bằng chứng: `uv run pytest -q` → 62 passed; `uv run harness plan` trên DB chính → 14 lời gọi cho 3 mã (FPT backward 248 vì smoke F-004 đã có 3 phiên).
+
+## 2026-12-11 F-006 hook + script cron + README
+- Hook đặt trong scripts/claude-ingest-settings.json, nạp bằng `claude -p --settings` (Ruling: spec ghi `.claude/settings.json` — đó là protected path của thai-harness và anh chọn hook chỉ cho lượt cron — nếu sai thì chỉ cần chép khối hooks sang .claude/settings.json). Đã sửa spec.
+- scripts/daily_ingest.sh: run_id cron-<thời gian>, snapshot `harness snapshot-id`, replay spool, tối đa HARNESS_MAX_ROUNDS vòng plan → claude -p (haiku, chỉ tool TCBS), replay, `harness run-report` (thoát 1 nếu còn thiếu).
+- Lệnh mới: `harness snapshot-id`, `harness run-report`, `harness plan --save`; plan báo lỗi gọn khi thiếu watchlist; HOOK_TOOL_PREFIX chỉ định nghĩa ở ingest.py (nhận xét review F-005).
+- tests/fake_claude.py + tests/test_daily_ingest.py chạy trọn script với claude giả. Sự cố: bản đầu script đặt ~/.local/bin lên ĐẦU PATH nên test chạy claude THẬT (haiku, TCBS thật, ghi vào DB test) — kết quả đúng (6 lời gọi, plan rỗng) nhưng tốn hạn mức. Sửa: thêm vào cuối PATH, và test kiểm tra log mọi vòng phải có dấu "FAKE-CLAUDE DONE".
+- Bằng chứng: `uv run pytest -q` → 66 passed. Chạy thật `scripts/daily_ingest.sh` trên DB chính (watchlist FPT, VCB, HPG): vòng 1 14 lời gọi, vòng 2 0; "đã ghi 14 lời gọi ok, 0 lỗi; còn thiếu 0; lệch kế hoạch 0"; 38 giây; `harness plan` sau đó `[]`; candle_sync 5 mã tới 2026-12-11; 14 snapshot_items cho snap-20261211.
