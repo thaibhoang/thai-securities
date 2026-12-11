@@ -1,0 +1,17 @@
+{
+  "stack": "python",
+  "features_file": "features.json",
+  "progress_file": "PROGRESS.md",
+  "on_edit": [
+    { "match": "*.py", "run": "uv run python -m py_compile {file}" }
+  ],
+  "on_stop": [
+    {
+      "name": "pytest",
+      "run": "uv run pytest -q -x",
+      "when": ["*.py", "pyproject.toml", "uv.lock", "migrations/**", "scripts/**", "tests/**"]
+    }
+  ],
+  "locked_paths": ["tests/**"],
+  "test_paths": ["tests/**", "test_*.py"]
+}
