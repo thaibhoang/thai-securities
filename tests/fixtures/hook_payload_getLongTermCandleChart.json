@@ -1,0 +1,22 @@
+{
+  "session_id": "54b4f8aa-7716-41a0-b457-6d445a15b1b4",
+  "cwd": "/tmp/spike",
+  "permission_mode": "default",
+  "model": "claude-haiku-5-5",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "mcp__claude_ai_Tcbs__tcinvest-getLongTermCandleChart",
+  "tool_input": {
+    "type": "stock",
+    "ticker": "FPT",
+    "resolution": "D",
+    "to": 1796947200,
+    "countBack": 3
+  },
+  "tool_response": "{\"ticker\":\"FPT\",\"data\":[{\"open\":47950,\"high\":48000,\"low\":44550,\"close\":47400,\"volume\":10834483,\"tradingDate\":\"2026-12-09T00:00:00.000Z\"},{\"open\":47400,\"high\":48500,\"low\":47100,\"close\":48300,\"volume\":9880253,\"tradingDate\":\"2026-12-10T00:00:00.000Z\"},{\"open\":47500,\"high\":48100,\"low\":47500,\"close\":47600,\"volume\":8256600,\"tradingDate\":\"2026-12-11T00:00:00.000Z\"}],\"dataT1\":null}",
+  "tool_use_id": "toolu_01QnmyAa7QYJ43DAJniwP2U7",
+  "duration_ms": 1183,
+  "mcp_server": {
+    "name": "claude.ai Tcbs",
+    "source": "claudeai"
+  }
+}

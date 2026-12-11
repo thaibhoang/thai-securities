@@ -1,0 +1,24 @@
+{
+  "session_id": "50572e64-3bbe-418e-b6fb-c3e24fdaab6f",
+  "cwd": "<repo>",
+  "permission_mode": "default",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "mcp__claude_ai_Tcbs__tcinvest-getTickerOverview",
+  "tool_input": {
+    "ticker": "FPT"
+  },
+  "tool_response": "{\"exchange\":\"HOSE\",\"shortName\":\"FPT Corp\",\"industryID\":310,\"industryIDv2\":\"9537\",\"industryIdLevel2\":\"9500\",\"industryIdLevel4\":\"9537\",\"industry\":\"Công nghệ Thông tin\",\"industryEn\":\"Technology\",\"establishedYear\":\"2002\",\"noEmployees\":44572,\"noShareholders\":58429,\"foreignPercent\":0.255,\"website\":\"https://www.fpt.com.vn\",\"stockRating\":3,\"deltaInWeek\":0.046,\"deltaInMonth\":-0.006,\"deltaInYear\":-0.388,\"outstandingShare\":1885.7,\"issueShare\":1885.7,\"companyType\":\"CT\",\"ticker\":\"FPT\"}",
+  "tool_use_id": "toolu_01UvnaGUg2eYb2nk7KphZReS",
+  "duration_ms": 1423,
+  "mcp_server": {
+    "name": "claude.ai Tcbs",
+    "source": "claudeai"
+  }
+}
