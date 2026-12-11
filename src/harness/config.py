@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Dữ liệu tạm (trong phiên / trước cutoff) được dùng lại trong bao nhiêu phút.
     provisional_ttl_min: int = 30
 
+    # Danh sách mã cho lượt cron (`harness plan`): mỗi dòng một mã, `#` là chú thích.
+    watchlist_file: Path = Path("watchlist.txt")
+
     # Payload hook chưa ghi được vào DB (Postgres tắt...) được cất ở đây; ghi lại bằng `harness ingest --replay`.
     ingest_spool_file: Path = DEFAULT_INGEST_SPOOL
 

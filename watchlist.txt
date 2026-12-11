@@ -1,0 +1,4 @@
+# Danh sách mã cho lượt cron (harness plan / scripts/daily_ingest.sh). Mỗi dòng một mã, # là chú thích.
+FPT
+VCB
+HPG

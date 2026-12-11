@@ -36,6 +36,10 @@ CANDLE_TOOL = "getLongTermCandleChart"
 MAX_BARS_PER_CALL = 250
 
 
+def candle_params(instrument: str, ticker: str, to: date, n: int) -> dict[str, Any]:
+    return {"type": instrument, "ticker": ticker, "resolution": "D", "to": to_unix_day(to), "countBack": n}
+
+
 def cache_key(tool: str, params: dict[str, Any]) -> str:
     return f"{tool}|{N.canonical_json(params)}"
 
@@ -193,6 +197,32 @@ class TcbsData:
                 {"t": ticker, "d": to_date, "n": count},
             ).all()
         return [N.Bar(r[0], float(r[1]), float(r[2]), float(r[3]), float(r[4]), int(r[5])) for r in reversed(rows)]
+
+    # ------------------------------------------------------------ plan (chỉ đọc)
+
+    def is_fresh(self, tool: str, params: dict[str, Any]) -> bool:
+        """Cache của lời gọi này còn hiệu lực không. Chỉ đọc DB, không khoá, không ghi."""
+        pol = policy_for(tool)
+        now = self.clock()
+        dd = current_data_day(self.s, now)
+        with self.engine.connect() as c:
+            row = c.execute(
+                text("SELECT id, response, data_date, provisional, called_at FROM tcbs_calls "
+                     "WHERE cache_key = :k AND status = 'ok' ORDER BY called_at DESC LIMIT 1"),
+                {"k": cache_key(tool, params)},
+            ).first()
+        return bool(row and self._valid(pol, row, dd, now))
+
+    def next_candle_call(self, ticker: str, instrument: str = "stock", count: int = 250) -> dict[str, Any] | None:
+        """Tham số của bước nến tiếp theo get_candles sẽ gọi (init/forward/backward), None nếu đã đủ. Chỉ đọc."""
+        now = self.clock()
+        dd = current_data_day(self.s, now)
+        with self.engine.connect() as c:
+            action = self._candle_action(c, ticker, dd.day, count, dd, now)
+        if action is None:
+            return None
+        _, to, n = action
+        return candle_params(instrument, ticker, to, n)
 
     # --------------------------------------------------------------- cache
 
@@ -377,7 +407,7 @@ class TcbsData:
 
     def _candle_fetch(self, c, ticker, instrument, action, dd: DataDay, now) -> int:
         mode, to, n = action
-        params = {"type": instrument, "ticker": ticker, "resolution": "D", "to": to_unix_day(to), "countBack": n}
+        params = candle_params(instrument, ticker, to, n)
         payload, call_id = self._fetch(c, CANDLE_TOOL, params, cache_key(CANDLE_TOOL, params), dd)
         bars = N.candles(payload)
         sync = c.execute(text("SELECT * FROM candle_sync WHERE ticker=:t"), {"t": ticker}).first()

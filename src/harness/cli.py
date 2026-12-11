@@ -67,6 +67,36 @@ def fetch(tool: str, param: list[str] = typer.Option([], "--param", "-p", help="
     typer.echo(f"\nTCBS calls: {tm.stats.calls}, cache hits: {tm.stats.hits}", err=True)
 
 
+def _tm_offline():
+    """TcbsData chỉ để đọc cache (plan): transport giả, gọi TCBS là lỗi."""
+    from harness.timemachine import FakeTransport, TcbsData
+
+    def refuse(tool, params):
+        raise RuntimeError("plan không gọi TCBS")
+
+    s = get_settings()
+    return TcbsData(get_engine(), FakeTransport(refuse), s)
+
+
+@app.command()
+def plan(
+    watchlist: Path = typer.Option(None, help="File danh sách mã (mặc định WATCHLIST_FILE / watchlist.txt)"),
+    prompt: bool = typer.Option(False, "--prompt", help="In prompt cho claude -p thay vì JSON"),
+    count: int = typer.Option(250, help="Số phiên nến cần có cho mỗi mã"),
+) -> None:
+    """In các lời gọi TCBS còn thiếu (JSON) cho watchlist + VNINDEX/VN30. Không gọi mạng, không ghi DB."""
+    from harness.timemachine.plan import build_plan, read_watchlist, render_prompt
+
+    tm = _tm_offline()
+    tickers = read_watchlist(watchlist or tm.s.watchlist_file)
+    calls = build_plan(tm, tickers, count)
+    if prompt:
+        typer.echo(render_prompt(calls, tm.s.tcbs_tool_prefix))
+    else:
+        typer.echo(json.dumps(calls, ensure_ascii=False))
+    typer.echo(f"plan: {len(calls)} lời gọi cho {len(tickers)} mã", err=True)
+
+
 @app.command()
 def ingest(replay: bool = typer.Option(False, "--replay", help="Ghi lại các payload đã cất trong spool")) -> None:
     """Hook PostToolUse: đọc payload của connector TCBS từ stdin và ghi vào Postgres. Luôn thoát 0.

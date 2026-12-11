@@ -36,3 +36,9 @@
 - Sau review vòng 2 (PASS): lời gọi ngắn không chồng khi đang needs_reload vẫn giữ cờ (test_short_gap_call_keeps_reload_flag). 52 passed.
 - Evaluator vòng 2 NEEDS_WORK [blocking]: phản hồi nến rỗng khi đang needs_reload bị coi là tải lại (xoá cờ, history_complete=True). Sửa: `full` yêu cầu có bar. Red-green: bỏ sửa → test_empty_response_keeps_reload_flag_and_range FAIL; khôi phục → 53 passed.
 - Để sau: tham số nến hỏng (thiếu to/countBack) làm record ném lỗi → lời gọi bị rollback và nằm mãi trong spool; patch phát hiện giá đổi nhưng không đặt needs_reload.
+
+## 2026-12-11 F-005 harness plan
+- Mới: src/harness/timemachine/plan.py (`read_watchlist`, `build_plan`, `render_prompt`), `TcbsData.is_fresh` và `TcbsData.next_candle_call` (chỉ đọc, dùng chung `_valid`/`_candle_action` với đường gọi trực tiếp), `candle_params()`, lệnh `harness plan [--watchlist] [--prompt] [--count]`, setting `watchlist_file`, file watchlist.txt mẫu (FPT, VCB, HPG).
+- Tách `snapshot.ticker_requests()` để snapshot và plan dùng chung một bộ dữ liệu.
+- Nến cần nhiều bước (count > 250) thì mỗi vòng plan chỉ trả một bước; script lặp vòng (AC10). Mã có needs_reload → init 250 (kiểm tra AC8 phần plan).
+- Bằng chứng: `uv run pytest -q` → 62 passed; `uv run harness plan` trên DB chính → 14 lời gọi cho 3 mã (FPT backward 248 vì smoke F-004 đã có 3 phiên).

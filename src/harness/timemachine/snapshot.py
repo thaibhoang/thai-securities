@@ -43,13 +43,24 @@ def create_snapshot(
     return sid
 
 
-def collect_ticker(tm: TcbsData, ticker: str) -> None:
-    """Bộ dữ liệu chuẩn cho một mã. Thêm tool ở đây khi analyst cần."""
-    tm.get_candles(ticker, "stock", count=250)
-    tm.get("getVolumeAndForeign", {"ticker": ticker})
-    tm.get("getTickerEventNews", {"ticker": ticker, "page": 0, "size": 20})
+CANDLE_COUNT = 250
+
+
+def ticker_requests(ticker: str) -> list[tuple[str, dict]]:
+    """Bộ dữ liệu chuẩn (ngoài nến) cho một mã. Thêm tool ở đây khi analyst cần; plan dùng chung danh sách này."""
     kind = "Bank" if ticker in BANKS else "NonBank"
-    tm.get(f"getFinancialRatioFor{kind}", {"ticker": ticker, "yearly": 0})
+    return [
+        ("getVolumeAndForeign", {"ticker": ticker}),
+        ("getTickerEventNews", {"ticker": ticker, "page": 0, "size": 20}),
+        (f"getFinancialRatioFor{kind}", {"ticker": ticker, "yearly": 0}),
+    ]
+
+
+def collect_ticker(tm: TcbsData, ticker: str) -> None:
+    """Bộ dữ liệu chuẩn cho một mã: nến + ticker_requests."""
+    tm.get_candles(ticker, "stock", count=CANDLE_COUNT)
+    for tool, params in ticker_requests(ticker):
+        tm.get(tool, params)
 
 
 def run_snapshot(tm_factory, engine: Engine, as_of: date, tickers: list[str], workers: int = 4) -> SnapshotResult:
@@ -58,7 +69,7 @@ def run_snapshot(tm_factory, engine: Engine, as_of: date, tickers: list[str], wo
     res = SnapshotResult(sid, as_of)
     tm = tm_factory(sid)
     for idx in INDICES:
-        tm.get_candles(idx, "index", count=250)
+        tm.get_candles(idx, "index", count=CANDLE_COUNT)
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futs = {pool.submit(collect_ticker, tm, t): t for t in tickers}
