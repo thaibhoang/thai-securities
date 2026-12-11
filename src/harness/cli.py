@@ -1,0 +1,141 @@
+"""CLI: harness <lệnh>. Chạy `uv run harness --help`."""
+
+import json
+import logging
+from datetime import date
+from pathlib import Path
+
+import typer
+from sqlalchemy import text
+
+from harness.config import get_settings
+from harness.db import get_engine
+
+app = typer.Typer(help="Harness đầu tư — tầng dữ liệu TCBS", no_args_is_help=True)
+db_app = typer.Typer(help="Quản lý database", no_args_is_help=True)
+app.add_typer(db_app, name="db")
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+for _noisy in ("httpx", "httpx2", "mcp"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
+
+
+def _tm(snapshot_id: str | None = None, run_id: str | None = None):
+    from harness.timemachine import McpTransport, TcbsData
+
+    s = get_settings()
+    return TcbsData(get_engine(), McpTransport(s), s, run_id=run_id, snapshot_id=snapshot_id)
+
+
+@db_app.command("upgrade")
+def db_upgrade() -> None:
+    """Tạo/cập nhật schema (alembic upgrade head)."""
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+    command.upgrade(cfg, "head")
+    typer.echo("Schema đã cập nhật.")
+
+
+@app.command()
+def tools() -> None:
+    """Liệt kê tool mà TCBS MCP đang cung cấp (kiểm tra kết nối + prefix)."""
+    from harness.timemachine import McpTransport
+
+    t = McpTransport(get_settings())
+    try:
+        for name in sorted(t.list_tools()):
+            typer.echo(name)
+    finally:
+        t.close()
+
+
+@app.command()
+def fetch(tool: str, param: list[str] = typer.Option([], "--param", "-p", help="key=value, lặp lại được")) -> None:
+    """Gọi một tool qua cache. Ví dụ: harness fetch getVolumeAndForeign -p ticker=FPT"""
+    params: dict = {}
+    for kv in param:
+        k, v = kv.split("=", 1)
+        params[k] = int(v) if v.lstrip("-").isdigit() else v
+    tm = _tm()
+    try:
+        out = tm.get(tool, params)
+    finally:
+        tm.transport.close()
+    typer.echo(json.dumps(out, ensure_ascii=False, indent=2)[:4000])
+    typer.echo(f"\nTCBS calls: {tm.stats.calls}, cache hits: {tm.stats.hits}", err=True)
+
+
+@app.command()
+def candles(ticker: str, count: int = 30, index: bool = False) -> None:
+    """Nến ngày (tự gọi bù phần còn thiếu)."""
+    tm = _tm()
+    try:
+        bars = tm.get_candles(ticker.upper(), "index" if index else "stock", count=count)
+    finally:
+        tm.transport.close()
+    for b in bars[-count:]:
+        typer.echo(f"{b.trade_date}  O {b.open:>10,.0f}  H {b.high:>10,.0f}  L {b.low:>10,.0f}  "
+                   f"C {b.close:>10,.0f}  V {b.volume:>12,}")
+    typer.echo(f"TCBS calls: {tm.stats.calls}, cache hits: {tm.stats.hits}", err=True)
+
+
+@app.command()
+def snapshot(
+    tickers: str = typer.Option(..., help="Danh sách mã, cách nhau dấu phẩy"),
+    workers: int = 4,
+) -> None:
+    """Chụp snapshot phiên hiện tại cho các mã."""
+    from harness.timemachine import McpTransport, TcbsData
+    from harness.timemachine.clock import current_data_day
+    from harness.timemachine.snapshot import run_snapshot
+
+    s = get_settings()
+    transport = McpTransport(s)
+    dd = current_data_day(s)
+    holder: dict = {}
+
+    def factory(sid):
+        holder["tm"] = TcbsData(get_engine(), transport, s, snapshot_id=sid)
+        return holder["tm"]
+
+    try:
+        res = run_snapshot(factory, get_engine(), dd.day, [t.strip().upper() for t in tickers.split(",")], workers)
+    finally:
+        transport.close()
+    st = holder["tm"].stats
+    typer.echo(f"{res.snapshot_id} (as_of {res.as_of}{', TẠM' if dd.provisional else ''}): "
+               f"{len(res.ok)} mã ok, {len(res.failed)} lỗi; TCBS calls {st.calls}, cache hits {st.hits}")
+    for t, e in res.failed.items():
+        typer.echo(f"  {t}: {e}", err=True)
+
+
+@app.command()
+def stats(days: int = 7) -> None:
+    """Thống kê lượt gọi TCBS và tỷ lệ trúng cache."""
+    with get_engine().connect() as c:
+        rows = c.execute(
+            text("SELECT tool, count(*) FILTER (WHERE hit) hits, count(*) FILTER (WHERE NOT hit) misses "
+                 "FROM data_requests WHERE requested_at > now() - make_interval(days => :d) "
+                 "GROUP BY tool ORDER BY misses DESC"),
+            {"d": days},
+        ).all()
+        size = c.execute(text("SELECT pg_size_pretty(pg_database_size(current_database()))")).scalar()
+    typer.echo(f"{'tool':40} {'hit':>8} {'gọi TCBS':>10}")
+    for r in rows:
+        typer.echo(f"{r.tool:40} {r.hits:>8} {r.misses:>10}")
+    typer.echo(f"Dung lượng DB: {size}")
+
+
+@app.command()
+def asof(ticker: str, day: str, count: int = 5) -> None:
+    """Xem dữ liệu một mã như thể đang ở ngày DAY (YYYY-MM-DD). Không gọi mạng."""
+    from harness.timemachine import AsOfReader
+
+    r = AsOfReader(get_engine(), date.fromisoformat(day))
+    for b in r.prices(ticker.upper(), count):
+        typer.echo(f"{b.trade_date} close {b.close:,.0f}")
+    for f in r.financials(ticker.upper(), "getFinancialRatioForNonBank")[:2]:
+        typer.echo(f"Q{f['quarter']}/{f['year']} biết từ {f['knowledge_date']} "
+                   f"(EPS {f['data'].get('earningPerShare')})")

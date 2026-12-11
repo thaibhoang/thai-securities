@@ -1,0 +1,32 @@
+[project]
+name = "vn-invest-harness"
+version = "0.1.0"
+description = "Harness đề xuất đầu tư chứng khoán Việt Nam — tầng dữ liệu (timemachine) với cache TCBS MCP trên Postgres"
+readme = "README.md"
+authors = [{ name = "Bui Hoang Thai" }]
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "mcp>=2.3,<3",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.16.4",
+    "sqlalchemy>=2.0",
+    "tenacity>=9.2.1",
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+harness = "harness.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "harness"
+
+[dependency-groups]
+dev = ["pytest>=9.2.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
