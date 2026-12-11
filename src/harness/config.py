@@ -14,7 +14,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://harness:harness@localhost:54320/harness"
 
-    # TCBS MCP (streamable HTTP). Token là OAuth access token / API key của anh.
+    # TCBS MCP gọi trực tiếp (streamable HTTP, Bearer token tĩnh). TCBS hiện không cấp token cho app;
+    # luồng chính lấy dữ liệu qua connector Claude (xem README, `harness ingest`).
     tcbs_mcp_url: str = ""
     tcbs_mcp_token: str = ""
     tcbs_tool_prefix: str = "tcinvest-"
